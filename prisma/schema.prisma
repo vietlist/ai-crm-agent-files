@@ -1,0 +1,326 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+model User {
+  id             String         @id @default(cuid())
+  phone          String?        @unique
+  email          String?        @unique
+  name           String?
+  lifecycleStage String         @default("anonymous") @map("lifecycle_stage")
+  productContext String         @default("smart-salon") @map("product_context")
+  salonId        String?        @map("salon_id")
+  metadata       Json?
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversations  Conversation[]
+  memories       UserMemory[]
+
+  @@map("users")
+}
+
+model Conversation {
+  id        String                @id @default(cuid())
+  userId    String                @map("user_id")
+  product   String                @default("smart-salon")
+  title     String                @default("New Chat")
+  status    String                @default("active")
+  metadata  Json?
+  createdAt DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  summaries ConversationSummary[]
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages  Message[]
+
+  @@index([userId, updatedAt(sort: Desc)], map: "idx_conversations_user_updated")
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String       @map("conversation_id")
+  role           String
+  content        String
+  tokenCount     Int?         @map("token_count")
+  metadata       Json?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([conversationId, createdAt], map: "idx_messages_conv_created")
+  @@map("messages")
+}
+
+model UserMemory {
+  id              String                 @id @default(cuid())
+  userId          String                 @map("user_id")
+  memoryType      String                 @map("memory_type")
+  content         String
+  sourceMessageId String?                @map("source_message_id")
+  confidence      Float                  @default(0.8)
+  expiresAt       DateTime?              @map("expires_at") @db.Timestamptz(6)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  embedding       Unsupported("vector")?
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([embedding], map: "idx_user_memories_embedding")
+  @@index([userId, createdAt(sort: Desc)], map: "idx_user_memories_user_created")
+  @@map("user_memories")
+}
+
+model KnowledgeBase {
+  id              String                 @id @default(cuid())
+  product         String
+  category        String
+  title           String
+  content         String
+  url             String?
+  targetLifecycle String?                @map("target_lifecycle")
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  embedding       Unsupported("vector")?
+
+  @@index([embedding], map: "idx_knowledge_base_embedding")
+  @@index([product, category], map: "idx_knowledge_base_product_cat")
+  @@map("knowledge_base")
+}
+
+model ConversationSummary {
+  id             String                 @id @default(cuid())
+  conversationId String                 @map("conversation_id")
+  userId         String                 @map("user_id")
+  summary        String
+  messageRange   String                 @map("message_range")
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  embedding      Unsupported("vector")?
+  conversation   Conversation           @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([embedding], map: "idx_conv_summaries_embedding")
+  @@index([userId, createdAt(sort: Desc)], map: "idx_conv_summaries_user_created")
+  @@map("conversation_summaries")
+}
+
+model SmartReviewLog {
+  id               String    @id @default(cuid())
+  bookingId        Int       @unique @map("booking_id")
+  salonId          Int       @map("salon_id")
+  clientId         Int       @map("client_id")
+  clientFirstName  String?   @map("client_first_name")
+  serviceName      String?   @map("service_name")
+  techName         String?   @map("tech_name")
+  bookingTotal     Decimal?  @map("booking_total") @db.Decimal(10, 2)
+  finalStatus      String    @map("final_status")
+  couponCode       String?   @map("coupon_code")
+  consentGranted   Boolean   @default(false) @map("consent_granted")
+  contentGenerated Boolean   @default(false) @map("content_generated")
+  contentJson      Json?     @map("content_json")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  @@index([salonId], map: "idx_smartreview_salon")
+  @@index([finalStatus], map: "idx_smartreview_status")
+  @@map("smart_review_logs")
+}
+
+model ClientConsent {
+  id               String   @id @default(cuid())
+  salonId          Int      @map("salon_id")
+  clientId         Int      @map("client_id")
+  consentType      String   @map("consent_type")
+  granted          Boolean
+  channel          String
+  sourceMessageSid String?  @map("source_message_sid")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([salonId, clientId, consentType], map: "idx_consent_unique")
+  @@map("client_consents")
+}
+
+model NailyPreference {
+  id                    String   @id @default(cuid())
+  businessId            Int      @unique @map("business_id")
+  autoExecute           Boolean  @default(false) @map("auto_execute")
+  reputationContentMode String   @default("off") @map("reputation_content_mode")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("naily_preferences")
+}
+
+model ScheduledOutreachSms {
+  id             String    @id @default(cuid())
+  phone          String
+  userId         String    @map("user_id")
+  conversationId String    @map("conversation_id")
+  businessId     Int?      @map("business_id")
+  vietlistUserId Int?      @map("vietlist_user_id")
+  jobType        String    @map("job_type")
+  status         String    @default("pending")
+  sendAfter      DateTime  @map("send_after") @db.Timestamptz(6)
+  sentAt         DateTime? @map("sent_at") @db.Timestamptz(6)
+  errorMessage   String?   @map("error_message")
+  metadata       Json?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, sendAfter], map: "idx_scheduled_sms_status_send")
+  @@index([phone], map: "idx_scheduled_sms_phone")
+  @@index([jobType, status], map: "idx_scheduled_sms_type_status")
+  @@map("scheduled_outreach_sms")
+}
+
+model MenuImportReview {
+  id               String   @id @default(cuid())
+  businessId       Int      @map("business_id")
+  userId           String   @map("user_id")
+  extractionJobId  Int?     @map("extraction_job_id")
+  diffSummary      Json     @map("diff_summary")
+  status           String   @default("pending")
+  reviewToken      String   @unique @map("review_token")
+  senderEmail      String?  @map("sender_email")
+  senderName       String?  @map("sender_name")
+  language         String?  @default("en")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt        DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([businessId])
+  @@index([status])
+  @@index([reviewToken])
+  @@map("menu_import_reviews")
+}
+
+model ReviewInsight {
+  id               String        @id @default(cuid())
+  businessId       Int           @map("business_id")
+  reviewId         Int           @map("review_id")
+  reviewSource     String        @map("review_source")
+  serviceMentioned String?       @map("service_mentioned")
+  technicianName   String?       @map("technician_name")
+  keyBenefitPhrase String?       @map("key_benefit_phrase")
+  emotionalTone    String?       @map("emotional_tone")
+  hookSentence     String?       @map("hook_sentence")
+  sentimentScore   Int?          @map("sentiment_score")
+  sentimentLabel   String?       @map("sentiment_label")
+  rating           Int?
+  reviewContent    String?       @map("review_content")
+  reviewerName     String?       @map("reviewer_name")
+  storyEligible    Boolean       @default(false) @map("story_eligible")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  stories          SocialStory[]
+
+  @@unique([businessId, reviewId, reviewSource])
+  @@index([businessId, storyEligible])
+  @@map("review_insights")
+}
+
+model SocialStory {
+  id              String   @id @default(cuid())
+  businessId      Int      @map("business_id")
+  reviewInsightId String   @map("review_insight_id")
+  hook            String
+  voiceoverScript String   @map("voiceover_script")
+  voiceoverS3Key  String?  @map("voiceover_s3_key")
+  speechMarksS3Key String? @map("speech_marks_s3_key")
+  caption         String
+  hashtags        Json
+  templateCategory String? @map("template_category")
+  templateMood    String?  @map("template_mood")
+  reelS3Key       String?  @map("reel_s3_key")
+  reelS3Url       String?  @map("reel_s3_url")
+  reelDurationSec Float?   @map("reel_duration_sec")
+  status          String   @default("draft")
+  generatedBy     String   @default("manual") @map("generated_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  reviewInsight   ReviewInsight @relation(fields: [reviewInsightId], references: [id])
+
+  @@unique([businessId, reviewInsightId])
+  @@index([businessId, status])
+  @@map("social_stories")
+}
+
+model Lead {
+  id                Int       @id @default(autoincrement())
+  externalId        Int       @unique @map("external_id")
+  
+  salonName         String    @map("salon_name")
+  city              String
+  state             String
+  
+  email             String?
+  phone             String?
+  
+  googleRating      Float?    @map("google_rating")
+  googleReviewCount Int?      @map("google_review_count")
+  googlePrimaryCategory String? @map("google_primary_category")
+  hasWebsite        Boolean   @default(false) @map("has_website")
+  websiteUrl        String?   @map("website_url")
+  websiteHttpsEnabled Boolean? @map("website_https_enabled")
+  operatingHours    Json?     @map("operating_hours")
+  
+  prospectScore     Int       @map("prospect_score")
+  salonGraderScore  Int?      @map("salon_grader_score")
+  tier              String
+  
+  status            String    @default("ready_to_email")
+  emailSentAt       DateTime? @map("email_sent_at") @db.Timestamptz(6)
+  emailOpenedAt     DateTime? @map("email_opened_at") @db.Timestamptz(6)
+  linkClickedAt     DateTime? @map("link_clicked_at") @db.Timestamptz(6)
+  scanCompletedAt   DateTime? @map("scan_completed_at") @db.Timestamptz(6)
+  trialStartedAt    DateTime? @map("trial_started_at") @db.Timestamptz(6)
+  convertedAt       DateTime? @map("converted_at") @db.Timestamptz(6)
+  unsubscribedAt    DateTime? @map("unsubscribed_at") @db.Timestamptz(6)
+  
+  emailCampaignType String?   @map("email_campaign_type")
+  magicLinkToken    String?   @map("magic_link_token")
+  emailSendCount    Int       @default(0) @map("email_send_count")
+  
+  source            String    @default("scraper")
+  campaignId        Int?      @map("campaign_id")
+  dataCompleteness  Int?      @map("data_completeness")
+  
+  businessId        Int?      @map("business_id")
+  vietlistUserId    Int?      @map("vietlist_user_id")
+  
+  salonGraderSummary  String?  @map("salon_grader_summary")
+  salonGraderRoadmap  Json?    @map("salon_grader_roadmap")
+  salonGraderBreakdown Json?   @map("salon_grader_breakdown")
+  
+  aiInputTokens     Int       @default(0) @map("ai_input_tokens")
+  aiOutputTokens    Int       @default(0) @map("ai_output_tokens")
+  
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, prospectScore], map: "idx_leads_status_score")
+  @@index([phone], map: "idx_leads_phone")
+  @@index([email], map: "idx_leads_email")
+  @@index([state, googleRating], map: "idx_leads_state_rating")
+  @@index([externalId], map: "idx_leads_external_id")
+  @@index([magicLinkToken], map: "idx_leads_magic_link_token")
+  @@map("leads")
+}
+
+model AiUsageLog {
+  id           String   @id @default(cuid())
+  businessId   Int?     @map("business_id")
+  model        String
+  feature      String
+  inputTokens  Int      @map("input_tokens")
+  outputTokens Int      @map("output_tokens")
+  costUsd      Float    @map("cost_usd")
+  durationMs   Int?     @map("duration_ms")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([businessId, createdAt])
+  @@index([createdAt])
+  @@index([model])
+  @@map("ai_usage_logs")
+}
